@@ -97,8 +97,11 @@ export function createApp(): Express {
     express.json({ limit: "1mb" })(req, res, next);
   });
 
-  // Public — no auth required.
+  // Public — no auth required. willdrubner.com pings this no-cors to warm
+  // Render; Helmet's same-origin CORP makes the browser block (and log) the
+  // opaque response, so this route alone opts out. No CORS headers needed.
   app.get("/api/health", (_req, res) => {
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.json({ ok: true });
   });
 

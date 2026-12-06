@@ -126,6 +126,7 @@ async function call(opts: {
   body?: unknown;
   origin?: string;
   ip?: string;
+  spoof?: string;
 }) {
   const app = express();
   app.use("/api/public", publicQuickRecRouter);
@@ -141,7 +142,9 @@ async function call(opts: {
   }
   const headers: Record<string, string> = {
     "content-type": "application/json",
-    "x-forwarded-for": `${opts.ip ?? freshIp()}, 10.0.0.1`,
+    // The real client is the last entry (appended by Render's proxy);
+    // anything before it is client-supplied.
+    "x-forwarded-for": `${opts.spoof ? `${opts.spoof}, ` : ""}${opts.ip ?? freshIp()}`,
   };
   if (opts.origin) headers.origin = opts.origin;
   try {
@@ -332,13 +335,29 @@ describe("limits", () => {
     expect(parse).toHaveBeenCalledTimes(10);
   });
 
-  it("keys on the first x-forwarded-for address", async () => {
+  it("keys on the last x-forwarded-for address, so a forged first entry can't dodge the limit", async () => {
     const ip = freshIp();
     modelReturns({ input: null, candidates: [] });
-    for (let i = 0; i < 10; i++)
-      await call({ body: { title: `junk ${i}` }, ip });
-    // Same proxy hop, different client: still allowed.
-    expect((await call({ body: { title: "junk" } })).status).toBe(404);
+    for (let i = 0; i < 10; i++) {
+      await call({
+        body: { title: `junk ${i}` },
+        ip,
+        spoof: `198.51.100.${i}`,
+      });
+    }
+    const forged = await call({
+      body: { title: "junk 11" },
+      ip,
+      spoof: "198.51.100.200",
+    });
+    expect(forged.status).toBe(429);
+    expect(forged.body).toEqual({ reason: "ip" });
+    // A different real client behind the same forged entry is unaffected.
+    const other = await call({
+      body: { title: "junk" },
+      spoof: "198.51.100.200",
+    });
+    expect(other.status).toBe(404);
   });
 
   it("enforces the global daily cap with 429 { reason: 'cap' }", async () => {

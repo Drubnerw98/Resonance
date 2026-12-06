@@ -54,12 +54,17 @@ function quickRecCors(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-// Render sits behind a proxy, so the socket address is the proxy's; the
-// first x-forwarded-for entry is the client.
+// Render sits behind a proxy, so the socket address is the proxy's. Use the
+// LAST x-forwarded-for entry: proxies append the address they saw, so the
+// last one is written by Render's edge, while earlier entries are whatever
+// the client sent and can be forged to dodge the per-IP limit.
 function clientIp(req: Request): string {
   const xff = req.headers["x-forwarded-for"];
-  const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
-  return first || req.socket.remoteAddress || "unknown";
+  const last = (Array.isArray(xff) ? xff.join(",") : xff)
+    ?.split(",")
+    .at(-1)
+    ?.trim();
+  return last || req.socket.remoteAddress || "unknown";
 }
 
 publicQuickRecRouter.use("/quick-rec", quickRecCors);

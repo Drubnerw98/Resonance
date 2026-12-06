@@ -6,3 +6,4 @@ export { recommendScoreSystemPrompt } from "./recommendScore.js";
 export { evaluateSystemPrompt } from "./evaluate.js";
 export { discoverThemesSystemPrompt } from "./discoverThemes.js";
 export { decideWatchlistSystemPrompt } from "./decide.js";
+export { quickRecSystemPrompt } from "./quickRec.js";

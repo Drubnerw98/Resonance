@@ -726,6 +726,50 @@ auto-generate (one-time per user; the refresh endpoint IS limited).
 would let a user route around the limit by hitting different replicas.
 Postgres-backed counter would fix it; not built since we're single-instance.
 
+### Public quick-rec endpoint (`POST /api/public/quick-rec`)
+
+The one unauthenticated AI route. willdrubner.com's rec box calls it when it
+doesn't know a title: body `{ title }`, response `{ title, type: "Film" |
+"Show" | "Book", year, why }`. Fully separate from the signed-in flows
+(`api/publicQuickRec.ts` → `services/quickRec.ts` → `services/ai/quickRec.ts`);
+it doesn't touch the recommender pipeline, profiles or the MCP server.
+
+**Order of operations (spend guards first):**
+
+1. Validate: trimmed title, 2-120 chars, must not normalize to empty → 400 `{ reason: "invalid" }`.
+2. `quick_rec_cache` lookup by normalized title (lowercase, punctuation
+   stripped, no leading "the"). Hit → return it, no AI call, no limit charged.
+   Picks are cached indefinitely; "unknown" rows for 7 days.
+3. Per-IP limit: 10 uncached requests per UTC day, keyed on the first
+   `x-forwarded-for` address (Render's proxy). Over → 429 `{ reason: "ip" }`.
+4. Global cap: `QUICK_REC_DAILY_CAP` (default 150) generations per UTC day.
+   Over → 429 `{ reason: "cap" }`. Checked after the IP limit so a refused IP
+   never burns a global slot.
+5. One model call (same client/model as the app; prompt in
+   `prompts/quickRec.ts`, schema `QuickRecOutputSchema`) identifies the input
+   and proposes 3 film/TV/book candidates with an 18-word why.
+6. Candidates are verified through `searchAndCacheByTitle` (TMDB / Open
+   Library), in order; the first whose canonical title (and year, ±1) matches
+   a real hit wins. The input itself (or a variant of it), and why lines over
+   18 words or containing em/en dashes, are filtered server-side. No verified
+   pick, or an unidentifiable input → 404 `{ reason: "unknown" }`, cached.
+
+**Why the global cap isn't purely in-memory:** the per-user limits above
+reset whenever the process restarts, which is harmless for authenticated
+users. For a public endpoint the global cap IS the spend ceiling, and Render's
+free tier restarts the process after 15 idle minutes. So the first check of
+each UTC day (per process) seeds the counter from `count(quick_rec_cache
+where created_at >= UTC midnight)`; every generation writes exactly one row.
+Per-IP counts are still in-memory (a restart forgives them; the global cap
+bounds the damage).
+
+**CORS:** the router is mounted before the app-wide CORS middleware with its
+own allowlist: `https://willdrubner.com`, `https://www.willdrubner.com`, and
+`https://willdrubner-site-git-*-low-tax-middlebury.vercel.app`. A request with
+any other `Origin` gets 403 `{ reason: "origin" }` (preflight included);
+requests with no `Origin` (curl, server-to-server) pass, subject to the
+limits. `FRONTEND_ORIGIN` behavior for the app is unchanged.
+
 ---
 
 ## 9. Frontend architecture

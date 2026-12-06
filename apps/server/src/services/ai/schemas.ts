@@ -218,3 +218,35 @@ export const WatchlistDecideOutputSchema = z.object({
 });
 
 export type WatchlistDecideOutput = z.infer<typeof WatchlistDecideOutputSchema>;
+
+// === Public quick-rec (POST /api/public/quick-rec) ===
+//
+// One call: identify what a stranger typed, then propose 3 candidates. Films,
+// TV and books only. `input` is null when the model can't identify a real
+// work; the orchestrator treats that as "unknown". The candidate count and
+// the why-line rules (18 words max, no em dashes) are also re-checked
+// server-side in services/ai/quickRec.ts: the SDK drops array bounds from
+// the schema it sends, so the prompt asks and the server enforces.
+const QuickRecMediaTypeEnum = z.enum(["movie", "tv", "book"]);
+
+export const QuickRecOutputSchema = z.object({
+  input: z
+    .object({
+      title: z.string().min(1),
+      mediaType: QuickRecMediaTypeEnum,
+      year: z.number().int().nullable(),
+    })
+    .nullable(),
+  candidates: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        mediaType: QuickRecMediaTypeEnum,
+        year: z.number().int().nullable(),
+        why: z.string().min(1),
+      }),
+    )
+    .max(3),
+});
+
+export type QuickRecOutput = z.infer<typeof QuickRecOutputSchema>;

@@ -20,6 +20,7 @@ import { evaluateRouter } from "./api/evaluate.js";
 import { discoverRouter } from "./api/discover.js";
 import { watchlistRouter } from "./api/watchlist.js";
 import { mcpTokensRouter } from "./api/mcpTokens.js";
+import { publicQuickRecRouter } from "./api/publicQuickRec.js";
 import { mcpBearerAuth } from "./middleware/mcpAuth.js";
 import { mcpTransportHandler } from "./mcp/transport.js";
 import { errorHandler } from "./middleware/error.js";
@@ -82,6 +83,10 @@ export function createApp(): Express {
   );
 
   app.use(helmet());
+  // Public quick-rec carries its own CORS allowlist, body parser and no
+  // auth, so it's mounted before the app-wide CORS (whose blanket OPTIONS
+  // 204 would otherwise answer its preflights without its headers).
+  app.use("/api/public", publicQuickRecRouter);
   app.use(corsMiddleware());
   // Default body limit is 1MB to keep the DoS surface tight on routes
   // that should only accept tiny payloads. /api/library/import legitimately

@@ -466,6 +466,42 @@ export const mcpTokens = pgTable(
 export type McpTokenRow = typeof mcpTokens.$inferSelect;
 export type NewMcpTokenRow = typeof mcpTokens.$inferInsert;
 
+// Answers for the public, unauthenticated POST /api/public/quick-rec. Not
+// user-scoped: the key is the normalized input title, so every visitor who
+// types the same title gets the same cached pick with no AI call. "unknown"
+// rows (input not identifiable, or no candidate verified) are cached too so
+// junk input can't cost twice; the service treats them as expired after 7
+// days. Pick columns are null on "unknown" rows.
+export const quickRecCache = pgTable(
+  "quick_rec_cache",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    normalizedKey: text("normalized_key").notNull(),
+    inputTitle: text("input_title").notNull(),
+    result: text("result").$type<"pick" | "unknown">().notNull(),
+    pickTitle: text("pick_title"),
+    pickType: mediaTypeEnum("pick_type"),
+    pickYear: integer("pick_year"),
+    why: text("why"),
+    // set null rather than restrict: the cached answer stays servable from
+    // its own columns even if the media_cache row is ever pruned.
+    mediaCacheId: uuid("media_cache_id").references(() => mediaCache.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("quick_rec_cache_normalized_key_uniq").on(t.normalizedKey),
+    // The global daily cap is seeded from count(created_at >= UTC midnight).
+    index("quick_rec_cache_created_at_idx").on(t.createdAt),
+  ],
+);
+
+export type QuickRecCacheRow = typeof quickRecCache.$inferSelect;
+export type NewQuickRecCacheRow = typeof quickRecCache.$inferInsert;
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   tasteProfile: one(tasteProfiles, {
     fields: [users.id],

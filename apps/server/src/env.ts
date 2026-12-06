@@ -37,6 +37,10 @@ const envSchema = z.object({
 
   // Comma-separated origin allowlist. Unset in dev (Vite proxies same-origin).
   FRONTEND_ORIGIN: z.string().optional(),
+
+  // Max new AI generations per UTC day for the public, unauthenticated
+  // POST /api/public/quick-rec. Cache hits don't count.
+  QUICK_REC_DAILY_CAP: z.coerce.number().int().positive().default(150),
 });
 
 const parsed = envSchema.safeParse(process.env);

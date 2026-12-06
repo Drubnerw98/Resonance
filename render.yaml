@@ -42,3 +42,7 @@ services:
       # free key at https://steamcommunity.com/dev/apikey.
       - key: STEAM_API_KEY
         sync: false
+      # Daily cap on new AI generations for the public /api/public/quick-rec
+      # endpoint (cache hits don't count). Code default is also 150.
+      - key: QUICK_REC_DAILY_CAP
+        value: "150"

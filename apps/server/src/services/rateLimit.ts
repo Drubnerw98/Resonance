@@ -47,7 +47,7 @@ interface Bucket {
 
 const buckets = new Map<string, Bucket>();
 
-function nextUtcMidnight(): number {
+export function nextUtcMidnight(): number {
   const d = new Date();
   d.setUTCHours(24, 0, 0, 0);
   return d.getTime();
@@ -62,21 +62,31 @@ function nextUtcMidnight(): number {
  */
 export function checkRateLimit(userId: string, kind: RateLimitKind): void {
   const limit = LIMITS[kind];
-  const key = `${userId}:${kind}`;
-  const now = Date.now();
-  let bucket = buckets.get(key);
-  if (!bucket || bucket.resetAt <= now) {
-    bucket = { count: 0, resetAt: nextUtcMidnight() };
-  }
-  if (bucket.count >= limit) {
+  if (!tryConsumeDailyQuota(`${userId}:${kind}`, limit)) {
     const err: Error & { status?: number } = new Error(
       `Daily limit reached for ${kind} (${limit}/day). Resets at midnight UTC.`,
     );
     err.status = 429;
     throw err;
   }
+}
+
+/**
+ * Same daily-UTC bucket as checkRateLimit, for callers that key on something
+ * other than a user id (e.g. a client IP on the public quick-rec endpoint)
+ * and want to shape their own refusal. Returns false at or over the limit;
+ * otherwise records one use and returns true.
+ */
+export function tryConsumeDailyQuota(key: string, limit: number): boolean {
+  const now = Date.now();
+  let bucket = buckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: nextUtcMidnight() };
+  }
+  if (bucket.count >= limit) return false;
   bucket.count += 1;
   buckets.set(key, bucket);
+  return true;
 }
 
 /** Read the user's current count + limit for a kind. Used for diagnostics

@@ -126,7 +126,8 @@ async function call(opts: {
   body?: unknown;
   origin?: string;
   ip?: string;
-  spoof?: string;
+  ipHeader?: "true-client-ip" | "cf-connecting-ip";
+  xff?: string;
 }) {
   const app = express();
   app.use("/api/public", publicQuickRecRouter);
@@ -142,10 +143,11 @@ async function call(opts: {
   }
   const headers: Record<string, string> = {
     "content-type": "application/json",
-    // The real client is the last entry (appended by Render's proxy);
-    // anything before it is client-supplied.
-    "x-forwarded-for": `${opts.spoof ? `${opts.spoof}, ` : ""}${opts.ip ?? freshIp()}`,
+    // Cloudflare sets these to the real client; x-forwarded-for is
+    // client-influenced and must not affect the bucket.
+    [opts.ipHeader ?? "true-client-ip"]: opts.ip ?? freshIp(),
   };
+  if (opts.xff) headers["x-forwarded-for"] = opts.xff;
   if (opts.origin) headers.origin = opts.origin;
   try {
     const res = await fetch(
@@ -335,29 +337,53 @@ describe("limits", () => {
     expect(parse).toHaveBeenCalledTimes(10);
   });
 
-  it("keys on the last x-forwarded-for address, so a forged first entry can't dodge the limit", async () => {
+  it("a forged x-forwarded-for can't dodge the limit", async () => {
     const ip = freshIp();
     modelReturns({ input: null, candidates: [] });
     for (let i = 0; i < 10; i++) {
       await call({
         body: { title: `junk ${i}` },
         ip,
-        spoof: `198.51.100.${i}`,
+        xff: `198.51.100.${i}, 172.64.0.1`,
       });
     }
     const forged = await call({
       body: { title: "junk 11" },
       ip,
-      spoof: "198.51.100.200",
+      xff: "198.51.100.200, 172.64.0.1, 10.0.0.1",
     });
     expect(forged.status).toBe(429);
     expect(forged.body).toEqual({ reason: "ip" });
-    // A different real client behind the same forged entry is unaffected.
-    const other = await call({
+  });
+
+  it("true-client-ip decides the bucket, not x-forwarded-for", async () => {
+    const ip = freshIp();
+    const xff = "198.51.100.7, 172.64.0.1";
+    modelReturns({ input: null, candidates: [] });
+    for (let i = 0; i < 10; i++) {
+      await call({ body: { title: `junk ${i}` }, ip, xff });
+    }
+    expect((await call({ body: { title: "junk" }, ip, xff })).status).toBe(429);
+    // A different real client sending the identical x-forwarded-for is unaffected.
+    expect((await call({ body: { title: "junk" }, xff })).status).toBe(404);
+  });
+
+  it("falls back to cf-connecting-ip when true-client-ip is absent", async () => {
+    const ip = freshIp();
+    modelReturns({ input: null, candidates: [] });
+    for (let i = 0; i < 10; i++) {
+      await call({
+        body: { title: `junk ${i}` },
+        ip,
+        ipHeader: "cf-connecting-ip",
+      });
+    }
+    const res = await call({
       body: { title: "junk" },
-      spoof: "198.51.100.200",
+      ip,
+      ipHeader: "cf-connecting-ip",
     });
-    expect(other.status).toBe(404);
+    expect(res.status).toBe(429);
   });
 
   it("enforces the global daily cap with 429 { reason: 'cap' }", async () => {

@@ -740,9 +740,12 @@ it doesn't touch the recommender pipeline, profiles or the MCP server.
 2. `quick_rec_cache` lookup by normalized title (lowercase, punctuation
    stripped, no leading "the"). Hit → return it, no AI call, no limit charged.
    Picks are cached indefinitely; "unknown" rows for 7 days.
-3. Per-IP limit: 10 uncached requests per UTC day, keyed on the last
-   `x-forwarded-for` address (the one Render's proxy appends; earlier entries
-   are client-supplied and forgeable). Over → 429 `{ reason: "ip" }`.
+3. Per-IP limit: 10 uncached requests per UTC day, keyed on `true-client-ip`,
+   then `cf-connecting-ip`, then the socket address. Render is fronted by
+   Cloudflare, which overwrites both headers with the real client IP;
+   `x-forwarded-for` is not used (its first entry passes forged values
+   through and its last is a Cloudflare/Render hop, not the visitor).
+   Over → 429 `{ reason: "ip" }`.
 4. Global cap: `QUICK_REC_DAILY_CAP` (default 150) generations per UTC day.
    Over → 429 `{ reason: "cap" }`. Checked after the IP limit so a refused IP
    never burns a global slot.

@@ -54,17 +54,22 @@ function quickRecCors(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-// Render sits behind a proxy, so the socket address is the proxy's. Use the
-// LAST x-forwarded-for entry: proxies append the address they saw, so the
-// last one is written by Render's edge, while earlier entries are whatever
-// the client sent and can be forged to dodge the per-IP limit.
+// Render is fronted by Cloudflare, so the socket address is a proxy's and
+// x-forwarded-for is "client, cloudflare-edge[, render-internal]": the last
+// entry isn't the visitor and the first passes a forged value through.
+// Cloudflare overwrites true-client-ip and cf-connecting-ip with the real
+// client address on every request, so key on those.
 function clientIp(req: Request): string {
-  const xff = req.headers["x-forwarded-for"];
-  const last = (Array.isArray(xff) ? xff.join(",") : xff)
-    ?.split(",")
-    .at(-1)
-    ?.trim();
-  return last || req.socket.remoteAddress || "unknown";
+  const header = (name: string) => {
+    const v = req.headers[name];
+    return (Array.isArray(v) ? v[0] : v)?.trim();
+  };
+  return (
+    header("true-client-ip") ||
+    header("cf-connecting-ip") ||
+    req.socket.remoteAddress ||
+    "unknown"
+  );
 }
 
 publicQuickRecRouter.use("/quick-rec", quickRecCors);
